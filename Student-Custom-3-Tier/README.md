@@ -298,7 +298,7 @@ You should see the student records you registered through the UI — confirming 
 **API calls failing:** Confirm port 8080 is open, and that `VITE_API_URL` in `.env` matches the instance's current public IP (this changes if you stop and restart the instance without an Elastic IP).
 
 **Data not persisting between restarts:** Ensure you run `docker compose down` (not `docker compose down -v`) to preserve the named volume `student-app_db_data`.
-
+is
 ---
 
 ## Quick Reference
