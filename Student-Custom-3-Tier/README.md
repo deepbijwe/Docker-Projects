@@ -300,7 +300,7 @@ You should see the student records you registered through the UI — confirming 
 **Data not persisting between restarts:** Ensure you run `docker compose down` (not `docker compose down -v`) to preserve the named volume `student-app_db_data`.
 
 ---
-
+ls
 ## Quick Reference
 
 | Component | Technology | Port |
