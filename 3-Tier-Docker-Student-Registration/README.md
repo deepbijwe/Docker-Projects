@@ -1,89 +1,64 @@
 # 🐳 3-Tier Application Deployment on Docker
-### CLOUDBLITZ Student Registration App — AWS EC2 + Docker
 
-> Deploy a full-stack **React Frontend → Spring Boot Backend → MariaDB Database** using Docker containers on AWS EC2. By the end, the CLOUDBLITZ Student Registration portal will be live and accessible from a browser.
-
----
-
-## 🏗️ Architecture Diagram
-
-```
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │                    AWS EC2 — docker-3-tier                               │
-  │              t3.micro | Ubuntu 24.04 LTS | us-east-1 (N. Virginia)      │
-  │              Public IP: 54.198.31.71                                     │
-  │                                                                          │
-  │  ┌──────────────────┐   ┌──────────────────┐   ┌──────────────────┐     │
-  │  │   TIER 1         │   │   TIER 2          │   │   TIER 3         │     │
-  │  │   FRONTEND       │──►│   BACKEND         │──►│   DATABASE       │     │
-  │  │                  │   │                   │   │                  │     │
-  │  │  node:24-alpine  │   │ maven:3.8.3-      │   │ mariadb:latest   │     │
-  │  │  + apache2       │   │ openjdk-17        │   │                  │     │
-  │  │                  │   │ Spring Boot JAR   │   │ student_db       │     │
-  │  │  frontend-cont   │   │ backend-cont      │   │ database         │     │
-  │  │  Port: 80        │   │ Port: 8080        │   │ Port: 3306       │     │
-  │  └──────────────────┘   └──────────────────┘   └──────────────────┘     │
-  │           │                      │                      │                │
-  │           └──────────────────────┴──────────────────────┘                │
-  │                         Docker Bridge Network                            │
-  │                      DB Container IP: 172.17.0.2                        │
-  │                                                                          │
-  │  Security Group:  :22 SSH │ :80 HTTP │ :8080 Spring Boot │ :3306 DB     │
-  └──────────────────────────────────────────────────────────────────────────┘
-                                      │
-                               ┌──────▼──────┐
-                               │   Browser   │
-                               │ 54.198.31.71│
-                               └─────────────┘
-```
+> **Stack:** React + Vite (Frontend) · Spring Boot Java 17 (Backend) · MariaDB (Database)
+> **Platform:** AWS EC2 t3.micro · Ubuntu 24.04 LTS · N. Virginia (us-east-1)
 
 ---
 
-## 📋 Instance Details (from AWS Console)
+## 🏗️ Architecture
 
-| Field              | Value                                        |
-|--------------------|----------------------------------------------|
-| Instance Name      | `docker-3-tier`                              |
-| Instance ID        | `i-06fd44fca32d2caca`                        |
-| Instance Type      | `t3.micro`                                   |
-| AMI                | Ubuntu 24.04 LTS                             |
-| Region             | US East — N. Virginia (`us-east-1`)          |
-| Public IPv4        | `54.198.31.71`                               |
-| Private IPv4       | `172.31.47.231`                              |
-| Key Pair           | `n.virginia.pem`                             |
-| VPC                | `vpc-03d48d297c0354076` (Default)            |
-| State              | ✅ Running                                    |
+![Docker 3-Tier Application Architecture on AWS EC2](screenshots/architecture.png)
+
+> **Flow:** Browser → HTTP :80 → `frontend-cont` (React + Apache2) → HTTP :8080 → `backend-cont` (Spring Boot JAR) → JDBC :3306 → `database` (MariaDB · `student_db`)
+>
+> All 3 containers run on the **Docker Bridge Network (172.17.0.0/16)** inside a single EC2 instance. Container IPs: `frontend-cont` → `172.17.0.3` · `backend-cont` → `172.17.0.4` · `database` → `172.17.0.2`
 
 ---
 
-## 🔒 Security Group — Inbound Rules
+## 📋 Table of Contents
 
-| Type     | Protocol | Port  | Source     | Purpose                  |
-|----------|----------|-------|------------|--------------------------|
-| SSH      | TCP      | 22    | My IP      | Remote terminal access   |
-| HTTP     | TCP      | 80    | 0.0.0.0/0  | Frontend (Apache2)       |
-| Custom   | TCP      | 8080  | 0.0.0.0/0  | Backend (Spring Boot)    |
-| Custom   | TCP      | 3306  | 0.0.0.0/0  | MariaDB Database         |
-
----
-
-## 🚀 Step 1 — Launch EC2 Instance
-
-1. Go to **AWS Console → EC2 → Launch Instance**
-2. Set **Name**: `3-Tier-docker`
-3. Select **AMI**: Ubuntu 24.04 LTS
-4. Select **Instance Type**: `t3.micro`
-5. Choose **Key Pair**: `n.virginia.pem`
-6. Set **VPC**: Default; configure security group inbound rules as shown above
-7. Click **Launch Instance** ✅
-
-> 📸 **Screenshot 1:** EC2 console confirming the `docker-3-tier` instance is in **Running** state with Public IP `54.198.31.71`, Instance ID `i-06fd44fca32d2caca`, and type `t3.micro` in N. Virginia.
+- [Step 1 — Launch EC2 Instance](#step-1--launch-ec2-instance)
+- [Step 2 — Install Docker & Setup MariaDB](#step-2--install-docker--setup-mariadb)
+- [Step 3 — Clone Repo & Configure Backend](#step-3--clone-repo--configure-backend)
+- [Step 4 — Build Backend Docker Image](#step-4--build-backend-docker-image)
+- [Step 5 — Verify Images & Run Backend Container](#step-5--verify-images--run-backend-container)
+- [Step 6 — Configure Frontend](#step-6--configure-frontend)
+- [Step 7 — Build & Run Frontend Container](#step-7--build--run-frontend-container)
+- [Result — App Live in Browser](#-result--app-live-in-browser)
+- [Errors Debugged](#-errors-debugged)
 
 ---
 
-## 🔧 Step 2 — SSH In & Install Docker
+## Step 1 — Launch EC2 Instance
 
-### Connect to the Instance
+Configure and launch an EC2 instance with the following settings:
+
+| Setting | Value |
+|---------|-------|
+| Name | `3-Tier-docker` |
+| AMI | Ubuntu 24.04 LTS |
+| Instance Type | t3.micro |
+| Key Pair | n.virginia.pem |
+| Region | us-east-1 (N. Virginia) |
+| Public IP | 54.198.31.71 |
+
+**Security Group Inbound Rules:**
+
+| Port | Protocol | Purpose |
+|------|----------|---------|
+| 22 | TCP | SSH |
+| 80 | TCP | HTTP — Frontend |
+| 8080 | TCP | Spring Boot Backend |
+| 3306 | TCP | MariaDB |
+
+![EC2 Instance Running](screenshots/step1-ec2-instance.png)
+> EC2 instance `docker-3-tier` in **Running** state — Instance ID: `i-06fd44fca32d2caca`, Public IP: `54.198.31.71`, Type: `t3.micro`
+
+---
+
+## Step 2 — Install Docker & Setup MariaDB
+
+### SSH into the instance
 ```bash
 ssh -i n.virginia.pem ubuntu@54.198.31.71
 ```
@@ -95,81 +70,61 @@ docker --version
 # Docker version 29.1.3-0ubuntu4.1
 ```
 
-> 📸 **Screenshot 2:** Terminal showing `Setting up docker.io (29.1.3-0ubuntu4.1)` with systemd symlinks created for `docker.service` and `docker.socket` — Docker installed successfully on the EC2 instance.
+![Docker Installation Complete](screenshots/step2-docker-install.png)
+> Docker `29.1.3` installed successfully — systemd symlinks created for `docker.service` and `docker.socket`
+
+---
 
 ### Run the MariaDB Container
 ```bash
 docker run -d -it --name database -p 3306:3306 mariadb
 ```
 
-### Verify Container Status
+### Verify the container is running
 ```bash
 docker ps -a
-# CONTAINER ID  IMAGE    STATUS           PORTS                   NAMES
-# 975f6f4503ca  mariadb  Up 19 seconds    0.0.0.0:3306->3306/tcp  database
 ```
 
-### Access the MariaDB Shell Inside the Container
+### Access the MariaDB shell inside the container
 ```bash
 docker exec -it database mariadb -pdeep123
 ```
 
-> ⚠️ **Gotcha:** Running without the password flag gives `ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: NO)`. Always use `-pdeep123` (no space between `-p` and the password).
-
-### Create the Application Database
+### Create the application database
 ```sql
-MariaDB [(none)]> create database student_db;
--- Query OK, 1 row affected (0.001 sec)
-
-MariaDB [(none)]> show databases;
--- +--------------------+
--- | Database           |
--- +--------------------+
--- | information_schema |
--- | mysql              |
--- | performance_schema |
--- | student_db         |  ✅
--- | sys                |
--- +--------------------+
--- 5 rows in set (0.002 sec)
+create database student_db;
+show databases;
 ```
 
-> 📸 **Screenshot 3:** MariaDB shell (version `12.2.2-MariaDB-ubu2404`) showing `student_db` successfully created, confirmed by `show databases` listing all 5 databases including `student_db`.
+![MariaDB Setup & Database Created](screenshots/step2-mariadb-setup.png)
+> MariaDB container running (Up 19 seconds, port 3306 mapped). `student_db` created and confirmed with `show databases` — 5 databases listed including `student_db`
 
 ---
 
-## ⚙️ Step 3 — Clone Repository & Configure Backend
+## Step 3 — Clone Repo & Configure Backend
 
-### Clone the EASY_CRUD Repository
+### Clone the EASY_CRUD repository
 ```bash
 git clone https://github.com/abhilashmwaghmare/EASY_CRUD.git
-ls
-# EASY_CRUD  snap
-
 cd EASY_CRUD/backend
 ls
-# Dockerfile  Readme.md  application.properties  backend-yaml  mvnw  mvnw.cmd  pom.xml  src
 ```
 
-> 📸 **Screenshot 4:** Git clone output — 272 objects received, 1.04 MiB downloaded. The `ls` inside `EASY_CRUD/backend` shows `Dockerfile`, `application.properties`, `pom.xml`, `src/`.
-
-### Get the MariaDB Container's Internal IP
+### Get the MariaDB container's internal IP
 ```bash
-docker ps -a
-# Container ID starts with: 975f6f4503ca
-
-docker inspect 975f6f4503ca | grep "IP"
-# "IPAddress": "172.17.0.2"   ← Copy this
+docker inspect <container-id> | grep "IP"
+# IPAddress: 172.17.0.2
 ```
 
-> 📸 **Screenshot 4 (cont.):** `docker inspect` output showing `"IPAddress": "172.17.0.2"` — the Docker bridge network IP used for backend-to-database communication inside the host.
+![Git Clone & Docker Inspect](screenshots/step3-git-clone-inspect.png)
+> EASY_CRUD cloned (272 objects, 1.04 MiB). `docker inspect` reveals the MariaDB container's bridge IP: `172.17.0.2`
+
+---
 
 ### Configure `application.properties`
 ```bash
 vim application.properties
 ```
-
-Paste the following configuration:
 
 ```properties
 server.port=8080
@@ -180,106 +135,94 @@ spring.jpa.hibernate.ddl-auto=update
 spring.jpa.show-sql=true
 ```
 
-Save and exit vim:
 ```
 Esc → :wq → Enter
 ```
 
-> 📸 **Screenshot 5:** Vim editor showing the complete `application.properties` — JDBC URL set to `172.17.0.2:3306/student_db`, username `root`, password `deep123`, with JPA auto DDL and SQL logging enabled.
+![application.properties configured](screenshots/step3-application-properties.png)
+> `application.properties` configured with JDBC URL pointing to the MariaDB container at `172.17.0.2:3306/student_db`
 
 ---
 
-## 🐋 Step 4 — Review Backend Dockerfile & Build Image
+## Step 4 — Build Backend Docker Image
 
-### Review the Dockerfile
+### Review the Backend Dockerfile
 ```bash
 vim Dockerfile
 ```
 
-**Backend Dockerfile (actual content from repo):**
 ```dockerfile
 FROM maven:3.8.3-openjdk-17
 
 COPY . /opt/
 WORKDIR /opt
 
-# Replace the bundled config with our custom application.properties
 RUN rm -rf src/main/resources/application.properties
 RUN cp -f application.properties src/main/resources/application.properties
 
-# Build the Spring Boot JAR (skip tests for speed)
 RUN mvn clean package -DskipTests
 
 WORKDIR /opt/target/
-
 EXPOSE 8080
 
 CMD ["java", "-jar", "student-registration-backend-0.0.1-SNAPSHOT.jar"]
 ```
 
-> 📸 **Screenshot 6:** Vim editor displaying the backend `Dockerfile` — 25 lines, 532B. Uses `maven:3.8.3-openjdk-17` as the builder base, injects the custom `application.properties`, runs `mvn clean package`, and starts the app JAR on port 8080.
+![Backend Dockerfile](screenshots/step4-backend-dockerfile.png)
+> Backend Dockerfile — uses `maven:3.8.3-openjdk-17`, injects custom `application.properties`, builds the Spring Boot JAR with `mvn clean package -DskipTests`, exposes port 8080
 
-### Build the Backend Docker Image
+---
+
+### Build the backend image
 ```bash
 docker build -t backend:latest .
 ```
 
-> 📸 **Screenshot 7:** Docker build progress — pulling `maven:3.8.3-openjdk-17` (sha256: `8a66581a...`), executing steps: `COPY . /opt/` → `WORKDIR /opt` → removing old config → copying new `application.properties` → running Maven package.
+![Backend Image Build](screenshots/step4-backend-build.png)
+> Docker pulling `maven:3.8.3-openjdk-17` base image, executing 9 build steps — COPY → WORKDIR → replace config → `mvn clean package`
 
 ---
 
-## ✅ Step 5 — Verify Backend Image
+## Step 5 — Verify Images & Run Backend Container
 
+### Check images
 ```bash
 docker images
 ```
 
 Expected output:
 ```
-IMAGE                  ID              DISK USAGE    CONTENT SIZE
-backend:latest         9b4120891150    1.52 GB       550 MB
-mariadb:latest         e0236fc6386e    467 MB        111 MB    [In Use]
-maven:3.8.3-openjdk-17 8a66581a0777    1.24 GB       422 MB
+IMAGE                    SIZE
+backend:latest           1.52 GB
+mariadb:latest           467 MB
+maven:3.8.3-openjdk-17  1.24 GB
 ```
 
-> 📸 **Screenshot 8:** `docker images` showing all three images: `backend:latest` (1.52 GB), `mariadb:latest` (467 MB, marked **In Use** by the running container), and `maven:3.8.3-openjdk-17` (1.24 GB build image).
-
----
-
-## 🚦 Step 6 — Run the Backend Container
-
+### Run the backend container
 ```bash
 docker run -d -it --name backend-cont -p 8080:8080 backend:latest
 ```
 
-### Verify Both Containers Running
+### Verify both containers are running
 ```bash
 docker ps -a
 ```
 
-```
-CONTAINER ID  IMAGE           STATUS        PORTS                   NAMES
-ec4c51215ae8  backend:latest  Up 3 seconds  0.0.0.0:8080->8080/tcp  backend-cont
-975f6f4503ca  mariadb         Up 48 min     0.0.0.0:3306->3306/tcp  database
-```
-
-> 📸 **Screenshot 8 (cont.):** `docker ps -a` showing `backend-cont` (Up 3 seconds, port 8080) and `database` (Up 48 minutes, port 3306) — Tier 2 and Tier 3 are both live.
+![Docker Images & Backend Running](screenshots/step5-docker-images-backend-run.png)
+> `docker images` shows `backend:latest` (1.52 GB). `docker ps -a` confirms both `backend-cont` (Up 3 seconds, :8080) and `database` (Up 48 min, :3306) are running. Frontend directory navigation begins.
 
 ---
 
-## 🌐 Step 7 — Configure & Build the Frontend
+## Step 6 — Configure Frontend
 
-### Navigate to the Frontend Directory
+### Navigate to frontend directory
 ```bash
 cd EASY_CRUD/frontend
-ls
-# Dockerfile  README.md  eslint.config.js  frontend-yaml  index.html  package.json  public  src  vite.config.js
-
 ls -a
-# Shows hidden files including: .env  .dockerignore  .gitignore
+# Shows: .env  Dockerfile  src  public  package.json  ...
 ```
 
-### Update the `.env` File with Your EC2 Public IP
+### Update the `.env` file with EC2 public IP
 ```bash
 vim .env
 ```
@@ -288,142 +231,138 @@ vim .env
 VITE_API_URL = "http://54.198.31.71:8080/api"
 ```
 
-Save and exit:
 ```
 Esc → :wq → Enter
 ```
 
-> 📸 **Screenshot 13:** Vim editor showing `.env` file with `VITE_API_URL = "http://<EC2-IP>:8080/api"` — this tells the React/Vite frontend where to reach the Spring Boot backend API.
+![.env file configured](screenshots/step7-env-file.png)
+> `.env` file with `VITE_API_URL` pointing to the EC2 public IP and backend port 8080 — tells the React app where to reach the Spring Boot API
 
 ---
-
-## 🏗️ Step 8 — Build & Run the Frontend Container
 
 ### Review the Frontend Dockerfile
 ```bash
 vim Dockerfile
 ```
 
-**Frontend Dockerfile (actual content):**
 ```dockerfile
 FROM node:24-alpine
 
 COPY . /opt/
 WORKDIR /opt
 
-# Install dependencies and build Vite/React app
 RUN npm install && npm run build
 
-# Install Apache2 web server
 RUN apk update && apk add apache2
 
-# Deploy Vite build output to Apache web root
 RUN rm -f /var/www/localhost/htdocs/*
 RUN cp -rf dist/* /var/www/localhost/htdocs/
 
 EXPOSE 80
-
 CMD ["httpd", "-D", "FOREGROUND"]
 ```
 
-> 📸 **Screenshot 9:** Vim editor showing the frontend `Dockerfile` — 21 lines, 335B. Uses `node:24-alpine` for building the Vite app, then installs Apache2 via `apk`, serves the static `dist/` output on port 80.
+![Frontend Dockerfile](screenshots/step7-frontend-dockerfile.png)
+> Frontend Dockerfile — `node:24-alpine` base, runs `npm install && npm run build` (Vite), installs Apache2, copies `dist/` to Apache web root, serves on port 80
 
-### Build the Frontend Image
+---
+
+## Step 7 — Build & Run Frontend Container
+
+### Build the frontend image
 ```bash
 docker build -t frontend:latest .
 ```
 
-> 📸 **Screenshot 10:** Build starts by pulling `node:24-alpine` (sha256: `d1b3b4da11ee...`), executing 9 steps: `COPY` → `WORKDIR` → `npm install && npm run build` → `apk add apache2`.
+![Frontend Build — Pulling Base Image](screenshots/step8-frontend-build-start.png)
+> Docker pulling `node:24-alpine`, executing build steps: COPY → WORKDIR → `npm install && npm run build` → `apk add apache2`
 
-> 📸 **Screenshot 11:** Build completion — Vite bundles assets (`bgimg.png` 783KB, `index.css` 2.6KB, `index.js` 199KB), Apache2 installed (6 packages, 14.6 MiB), `dist/` copied to `htdocs/`, and final output: `Successfully tagged frontend:latest` ✅
+![Frontend Build — Complete](screenshots/step8-frontend-build-complete.png)
+> Vite build completes — `dist/assets/bgimg.png` (783 KB), `index.css` (2.6 KB), `index.js` (199 KB). Apache2 installed (6 packages). Final output: `Successfully tagged frontend:latest` ✅
 
-### Run the Frontend Container
+---
+
+### Verify the frontend image
+```bash
+docker images
+```
+
+### Run the frontend container
 ```bash
 docker run -dit --name frontend-cont -p 80:80 frontend:latest
 ```
 
-### Final Verification — All 3 Containers Up
+### Final check — all 3 containers running
 ```bash
 docker ps -a
 ```
 
 ```
-CONTAINER ID  IMAGE             STATUS    PORTS                   NAMES
-xxxxxxxxxxxx  frontend:latest   Up        0.0.0.0:80->80/tcp      frontend-cont  ✅
-ec4c51215ae8  backend:latest    Up        0.0.0.0:8080->8080/tcp  backend-cont   ✅
-975f6f4503ca  mariadb           Up        0.0.0.0:3306->3306/tcp  database       ✅
+CONTAINER       IMAGE             STATUS    PORT
+frontend-cont   frontend:latest   Up        0.0.0.0:80->80/tcp      ✅
+backend-cont    backend:latest    Up        0.0.0.0:8080->8080/tcp  ✅
+database        mariadb           Up        0.0.0.0:3306->3306/tcp  ✅
 ```
 
 ---
 
-## 🎉 Access the Application
+## 🎉 Result — App Live in Browser
 
-Open your browser and visit:
+Open browser and visit:
 ```
 http://54.198.31.71
 ```
 
-> 📸 **Screenshot 12:** Browser at `http://54.198.31.71` showing the **CLOUDBLITZ Student Registration** portal — black-and-orange themed UI (Greamio Technologies × CLOUDBLITZ branding). The registration form accepts Name, Email, Course, Highest Education, Percentage, Branch, and Mobile Number. A registered student **Deep Bijwe** (Course: CDEC, Class: BE, Branch: ENTC, Percentage: 73, Mobile: 07219374775) appears in the table below with a Delete action — confirming the complete 3-tier data flow is working. ✅
+![CLOUDBLITZ Student Registration App Live](screenshots/step8-app-live.png)
+> **CLOUDBLITZ Student Registration** portal live at `http://54.198.31.71` — student **Deep Bijwe** (CDEC · BE · ENTC · 73%) successfully registered and saved to MariaDB. Full 3-tier data flow confirmed ✅
 
 ---
 
-## 📊 Final Summary
+## ⚠️ Errors Debugged
 
-### Containers
-
-| Tier   | Container Name | Image                  | Port | Technology              |
-|--------|---------------|------------------------|------|-------------------------|
-| Tier 1 | `frontend-cont`| `frontend:latest`      | 80   | React + Vite + Apache2  |
-| Tier 2 | `backend-cont` | `backend:latest`       | 8080 | Spring Boot (Java 17)   |
-| Tier 3 | `database`     | `mariadb:latest`       | 3306 | MariaDB 12.2.2          |
-
-### Docker Images
-
-| Image                   | Size    | Role               |
-|-------------------------|---------|--------------------|
-| `backend:latest`        | 1.52 GB | Spring Boot app    |
-| `maven:3.8.3-openjdk-17`| 1.24 GB | Backend build base |
-| `mariadb:latest`        | 467 MB  | Database server    |
-| `frontend:latest`       | ~200 MB | React + Apache     |
-| `node:24-alpine`        | ~70 MB  | Frontend build base|
+| # | Error | Cause | Fix |
+|---|-------|-------|-----|
+| 1 | `Access denied for user 'root'@'localhost' (using password: NO)` | Ran `docker exec -it database mariadb` without password flag | Use `mariadb -pdeep123` — no space between `-p` and password |
+| 2 | `unknown shorthand flag: 'a' in -a` | Typo — typed `docker pa -a` | Correct command: `docker ps -a` |
+| 3 | `unknown shorthand flag: 't' in -t` | Typo — typed `docker built -t` | Correct command: `docker build -t` |
+| 4 | `ERROR 1064: SQL syntax error near 'datbases'` | Mistyped `show datbases` | Correct: `show databases;` |
 
 ---
 
-## 🔍 Docker Quick Reference
+## 📊 Container & Image Summary
 
-| Command                                         | Description                          |
-|-------------------------------------------------|--------------------------------------|
-| `docker ps -a`                                  | List all containers (running/stopped)|
-| `docker images`                                 | List all local images                |
-| `docker logs <container>`                       | View container output logs           |
-| `docker exec -it <container> bash`              | Open shell inside container          |
-| `docker inspect <id> \| grep "IP"`              | Get container's internal IP          |
-| `docker stop <container>`                       | Stop a running container             |
-| `docker rm <container>`                         | Remove a stopped container           |
-| `docker rmi <image>`                            | Delete a local image                 |
-| `docker build -t <name>:<tag> .`                | Build image from Dockerfile          |
-| `docker run -dit --name <n> -p host:cont image` | Run container detached               |
+| Tier | Container | Image | Port | Technology |
+|------|-----------|-------|------|------------|
+| 1 — Frontend | `frontend-cont` | `frontend:latest` | 80 | React + Vite + Apache2 |
+| 2 — Backend | `backend-cont` | `backend:latest` | 8080 | Spring Boot · Java 17 |
+| 3 — Database | `database` | `mariadb:latest` | 3306 | MariaDB 12.2.2 |
 
 ---
 
-## ⚠️ Common Gotchas & Fixes
+## 🔍 Useful Docker Commands
 
-| Issue | Cause | Fix |
-|-------|-------|-----|
-| `Access denied for user 'root'` on DB login | Missing password flag | Use `mariadb -pdeep123` (no space after `-p`) |
-| `unknown shorthand flag: 'a' in -a` | Typo: `docker pa -a` | Correct: `docker ps -a` |
-| `unknown shorthand flag: 't' in -t` | Typo: `docker built` | Correct: `docker build` |
-| Frontend shows blank page | Wrong IP in `.env` | Set `VITE_API_URL` to the EC2 **public** IP, not private |
-| Backend can't connect to DB | Container IP changed | Re-run `docker inspect` to get the current IP |
+```bash
+docker ps -a                          # List all containers
+docker images                         # List all images
+docker logs <container>               # View container logs
+docker exec -it <container> bash      # Shell into container
+docker inspect <id> | grep "IP"       # Get container internal IP
+docker stop <container>               # Stop container
+docker rm <container>                 # Remove container
+docker rmi <image>                    # Remove image
+```
 
 ---
 
-> 💡 **Production Tip:** Hardcoding the database container IP (`172.17.0.2`) breaks when containers restart, as Docker may assign a different IP. Use a named Docker network so containers can reference each other by name:
->
-> ```bash
-> docker network create app-network
-> docker run --network app-network --name database -p 3306:3306 mariadb
-> docker run --network app-network --name backend-cont -p 8080:8080 backend:latest
-> # In application.properties:
-> # spring.datasource.url=jdbc:mariadb://database:3306/student_db
-> ```
+## 🛠️ Tech Stack
+
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white)
+![AWS](https://img.shields.io/badge/AWS_EC2-FF9900?style=flat&logo=amazonaws&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-6DB33F?style=flat&logo=springboot&logoColor=white)
+![React](https://img.shields.io/badge/React-61DAFB?style=flat&logo=react&logoColor=black)
+![MariaDB](https://img.shields.io/badge/MariaDB-003545?style=flat&logo=mariadb&logoColor=white)
+![Ubuntu](https://img.shields.io/badge/Ubuntu_24.04-E95420?style=flat&logo=ubuntu&logoColor=white)
+
+---
+
+*Deployed by [Deep Bijwe](https://www.linkedin.com/in/deep-bijwe) · [deepbijwe.in](https://deepbijwe.in) · [GitHub](https://github.com/deepbijwe)*
